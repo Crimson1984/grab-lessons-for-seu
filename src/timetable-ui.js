@@ -1,8 +1,8 @@
   // Timetable preview modal (grablessons) and live curriculum overlay (/xsxk/web/curriculum).
   const TIMETABLE_LEGEND = [
-    { style: 'background:#fff;border:1px solid #cbd5e1;opacity:.65;', text: '无边框：官网已选课程（与官网样式一致）' },
-    { style: 'background:linear-gradient(135deg,#eff6ff,#f0fdf4 50%,#fefce8);border:1.5px dashed #3b82f6;', text: '彩色虚线框：脚本待选队列（按课程彩虹配色）' },
-    { style: 'background:#fff5f5;border:1.5px solid #dc2626;', text: '红色实线框：同周次时间冲突（错峰周次不标红）' },
+    { style: 'background:#fff;border:1px solid #cbd5e1;opacity:.65;', text: '无边框：官网已选课程' },
+    { style: 'background:linear-gradient(135deg,#eff6ff,#f0fdf4 50%,#fefce8);border:1.5px dashed #3b82f6;', text: '彩色虚线框：脚本待选队列' },
+    { style: 'background:#fff5f5;border:1.5px solid #dc2626;', text: '红色实线框：同周次时间冲突' },
   ];
 
   // Minimal DOM builder used by both the preview modal and curriculum overlay.

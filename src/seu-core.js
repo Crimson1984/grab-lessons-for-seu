@@ -25,12 +25,16 @@ function createSeuCore() {
     for (const course of rows || []) {
       const classes = Array.isArray(course.tcList) ? course.tcList : [course];
       for (const teacher of classes) {
-        if (`${course.KCH ?? teacher.KCH}${teacher.KXH ?? ''}`.toUpperCase() !== code) continue;
+        const kch = String(course.KCH ?? teacher.KCH ?? '').trim();
+        const kxh = String(teacher.KXH ?? '').trim();
+        const full = `${kch}${kxh}`.toUpperCase();
+        // Accept both "B18M006014" and "B18M0060-14" formats.
+        if (code !== full && code !== `${kch}-${kxh}`.toUpperCase()) continue;
         if (!teacher.JXBID || !teacher.secretVal) return null;
         return {
           courseBatch: String(batch), classID: String(teacher.JXBID), courseType: type,
           secretVal: teacher.secretVal, courseName: course.KCM || teacher.KCM || code,
-          courseCode: String(course.KCH ?? teacher.KCH ?? ''), classSeq: String(teacher.KXH ?? ''),
+          courseCode: kch, classSeq: kxh,
           teacherName: teacher.SKJS || '', department: teacher.KKDW || course.KKDW || '',
           location: teacher.YPSJDD || '', selectedCount: teacher.YXRS ?? teacher.numberOfSelected ?? '',
           totalCapacity: teacher.KRL ?? teacher.classCapacity ?? '',
@@ -41,6 +45,18 @@ function createSeuCore() {
           status: 'ready', message: '',
         };
       }
+    }
+    return null;
+  }
+
+  // Detect when user entered a bare KCH (without KXH) that matches a course with teaching classes.
+  function matchCourseOnly(code, rows) {
+    for (const course of rows || []) {
+      const kch = String(course.KCH ?? '').trim();
+      if (!kch || kch.toUpperCase() !== code) continue;
+      const classes = Array.isArray(course.tcList) ? course.tcList : [course];
+      const sampleKxh = String(classes[0]?.KXH ?? '').trim();
+      return { KCH: kch, KCM: course.KCM || kch, count: classes.length, sampleKxh };
     }
     return null;
   }
@@ -232,6 +248,6 @@ function createSeuCore() {
     return out;
   }
 
-  return { timetable, codeOf, pending, keyOf, groupSize, intervalMs, parseCodes, findCourse, containsClass, Ledger, attempt, dispatch, delay, run, serializable };
+  return { timetable, codeOf, pending, keyOf, groupSize, intervalMs, parseCodes, findCourse, matchCourseOnly, containsClass, Ledger, attempt, dispatch, delay, run, serializable };
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = createSeuCore();

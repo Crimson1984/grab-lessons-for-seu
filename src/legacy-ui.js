@@ -102,7 +102,7 @@
                   margin-left: 2%;
                   height: 30px
                 `,
-                placeholder: "输入课程代码(不区分大小写)，按回车确定",
+                placeholder: "输入 课程号+课序号(如B18M006014)，回车添加",
               },
               ev: {
                 keydown: methods.enter,

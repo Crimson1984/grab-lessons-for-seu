@@ -209,3 +209,73 @@ test('官网课表页 /xsxk/web/curriculum jsdom：读取待选队列并响应 s
     dom.window.close();
   }
 });
+
+for (const layout of ['desktop', 'mobile']) test(`体育课 TYKC (${layout})：带 sportName 卡片注入添加按钮，支持横杠编码与裸课程号提示`, async () => {
+  const script = fs.readFileSync(scriptPath, 'utf8');
+  const peCourse = {
+    KCH: 'B18M0060', KCM: '体育VI', XF: '1', XS: '32', KKDW: '体育系', KCXZ: '必修', KCLB: '体育',
+    tcList: [
+      {
+        JXBID: '202620273B18M006014', KCH: 'B18M0060', KXH: '14', sportName: '《标准》锻炼课VI课', SKJS: '毅凡', XQ: '九龙湖', secretVal: 'PE_SEC_1',
+        SKSJ: [{ teachingClassID: '202620273B18M006014', KCH: 'B18M0060', KCM: '体育VI', KXH: '14', sportName: '《标准》锻炼课VI课', SKJS: '毅凡', SKDD: '桃园田径场', SKXQ: '4', KSJC: '5', JSJC: '5', SKZC: '1111111111110000', SKZCMC: '1-12周' }],
+      },
+      {
+        JXBID: '202620273B18M006019', KCH: 'B18M0060', KXH: '19', sportName: '游泳(男)', SKJS: '王牧', XQ: '九龙湖', secretVal: 'PE_SEC_2',
+        SKSJ: [{ teachingClassID: '202620273B18M006019', KCH: 'B18M0060', KCM: '体育VI', KXH: '19', sportName: '游泳(男)', SKJS: '王牧', SKDD: '游泳馆', SKXQ: '2', KSJC: '8', JSJC: '8', SKZC: '1111111111110000', SKZCMC: '1-12周' }],
+      },
+    ],
+  };
+  const peCard = tc => `<div class="el-card jxb-card"><div class="el-card__body"><div class="card-item head"><div class="one-row"><span>[${tc.KXH}</span> <span>-${tc.sportName}</span> <span>]${tc.SKJS}</span></div></div><div class="el-row"><button class="el-button el-button--primary el-button--mini is-round">选择</button></div></div></div>`;
+  const cards = peCourse.tcList.map(peCard).join('');
+  const markup = layout === 'mobile'
+    ? `<div class="el-collapse-item"><div class="el-collapse-item__header">课程号: B18M0060 体育VI</div>${cards}</div>`
+    : `<table><tbody><tr class="el-table__row expanded"><td><span>B18M0060</span></td><td><span>体育VI</span></td></tr><tr><td class="el-table__expanded-cell">${cards}</td></tr></tbody></table>`;
+
+  const dom = new JSDOM(`<div id="xsxkapp">${markup}</div>`, { url: 'https://fixture.invalid/xsxk/elective/grablessons', runScripts: 'outside-only' });
+  const w = dom.window;
+  const messages = [];
+  let listCalls = 0;
+  w.axios = { defaults: { baseURL: 'https://fixture.invalid/xsxk', headers: { Authorization: 'tok' } } };
+  w.grablessonsVue = {
+    $message: info => messages.push(info), $confirm: async () => {}, sock: null,
+    lcParam: { currentBatch: { code: 'batch-1', name: '测试轮次', typeCode: '02' } },
+    sysParam: {}, currentCampus: { code: '1' },
+    menuData: { menuList: [{ teachingClassType: 'TYKC' }] }, teachingClassType: 'TYKC',
+    courseList: [peCourse],
+  };
+  w.fetch = async url => {
+    if (url.endsWith('/elective/clazz/list')) { listCalls++; return { ok: true, json: async () => ({ code: 200, data: { rows: [], total: 0 } }) }; }
+    if (url.endsWith('/elective/select')) return { ok: true, json: async () => ({ code: 200, data: [] }) };
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+  w.localStorage.setItem('july', JSON.stringify({ settings: { announcement: { hasRead: true } } }));
+
+  try {
+    await w.eval(script);
+    await sleep(20);
+    const addButtons = [...w.document.querySelectorAll('button.add-course-button')];
+    assert.equal(addButtons.length, 2);
+    assert.deepEqual(addButtons.map(b => b.dataset.seuCourseCode), ['B18M006014', 'B18M006019']);
+
+    // Click first PE card add button and verify panel + timetable display sportName.
+    addButtons[0].click();
+    await sleep(10);
+    assert.match(w.document.getElementById('seu-list-wrap').textContent, /体育VI\(《标准》锻炼课VI课\)/);
+
+    // Input with dash separator "B18M0060-19" adds second PE class cleanly.
+    const input = w.document.getElementById('seu-input-box');
+    input.value = 'B18M0060-19';
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await sleep(20);
+    assert.match(w.document.getElementById('seu-list-wrap').textContent, /体育VI\(游泳\(男\)\)/);
+
+    // Input bare KCH "B18M0060" gives actionable hint without triggering redundant pagination requests.
+    input.value = 'B18M0060';
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await sleep(20);
+    assert.equal(listCalls, 0);
+    assert.ok(messages.some(m => /含 2 个教学班.*B18M006014/.test(m.message)));
+  } finally {
+    dom.window.close();
+  }
+});

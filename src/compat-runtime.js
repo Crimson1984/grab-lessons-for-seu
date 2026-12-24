@@ -188,9 +188,19 @@
       searching = true;
       methods.updateUIState();
       let remaining = core.parseCodes(value);
+      const bareHints = new Map();
+      const collectBareHints = rows => {
+        for (const code of remaining) {
+          if (bareHints.has(code)) continue;
+          const info = core.matchCourseOnly(code, rows);
+          if (info) bareHints.set(code, info);
+        }
+      };
       try {
         remaining = methods.addEnrollDict(remaining.join(' '), null, null, !restoring, restoring);
-        if (remaining.length && settings.mode.enableSearch) {
+        collectBareHints(grablessonsVue.courseList);
+        // Skip paginating other tabs if every remaining token is already known to be a bare KCH without KXH.
+        if (remaining.some(c => !bareHints.has(c)) && settings.mode.enableSearch) {
           for (const type of availableTypes()) {
             let page = 1;
             const seen = new Set();
@@ -202,11 +212,20 @@
               if (seen.has(signature)) throw new Error('查询重复返回同一页，已停止翻页，请在官网查找剩余课程');
               seen.add(signature);
               remaining = methods.addEnrollDict(remaining.join(' '), type, courseList, false, restoring);
+              collectBareHints(courseList);
               if ((page - 1) * settings.search.pageSize + courseList.length >= total) break;
               // The official client caches up to three pages per response.
               page += Math.max(1, Math.ceil(courseList.length / settings.search.pageSize));
             }
-            if (!remaining.length) break;
+            if (!remaining.some(c => !bareHints.has(c))) break;
+          }
+        }
+        if (!restoring) {
+          for (const code of remaining) {
+            const info = bareHints.get(code);
+            if (!info) continue;
+            const sample = info.sampleKxh ? `（如 ${info.KCH}${info.sampleKxh}）` : '';
+            tip({ type: 'warning', message: `${info.KCH}（${info.KCM}）含 ${info.count} 个教学班，请补充课序号${sample}或直接点击卡片旁「添加」`, duration: 4500 });
           }
         }
       } catch (error) { tip({ type: 'warning', message: error.message, duration: 4000 }); }
@@ -224,14 +243,17 @@
       rows ||= grablessonsVue.courseList;
       const remaining = [];
       for (const code of core.parseCodes(value)) {
-        const old = enrollDict[code];
+        const canonical = code.replace(/-/g, '');
+        const old = enrollDict[canonical];
         if (old?.secretVal && old.courseBatch === batchId() && !restoring) continue;
         const found = availableTypes().includes(type) ? core.findCourse(code, rows, type, batchId()) : null;
         if (!found) { remaining.push(code); continue; }
-        if (old && core.pending(old.status) && core.keyOf(old) === core.keyOf(found)) {
-          Object.assign(old, found, { status: old.status, message: old.message });
-        } else enrollDict[code] = found;
-        if (showTip) tip({ type: 'success', message: `${found.courseName} 已添加到本地待选列表`, duration: 1500 });
+        const dictKey = `${found.courseCode}${found.classSeq}`.toUpperCase() || canonical;
+        const prev = enrollDict[dictKey];
+        if (prev && core.pending(prev.status) && core.keyOf(prev) === core.keyOf(found)) {
+          Object.assign(prev, found, { status: prev.status, message: prev.message });
+        } else enrollDict[dictKey] = found;
+        if (showTip) tip({ type: 'success', message: `${found.courseName}${found.sportName ? `(${found.sportName})` : ''} 已添加到本地待选列表`, duration: 1500 });
       }
       methods.saveData();
       Components.reloadList();
@@ -325,7 +347,10 @@
       if (core.codeOf(result.code) !== '200' || !Array.isArray(result.data?.rows) || !Number.isFinite(Number(result.data.total))) throw new Error(result.msg || '课程查询响应结构变化');
       return { courseList: result.data.rows, total: Number(result.data.total) };
     },
-    displayCourse(course) { return `${course.courseName}${labels[course.status] ? ` [${labels[course.status]}]` : ''}`; },
+    displayCourse(course) {
+      const sport = course.sportName ? `(${course.sportName})` : '';
+      return `${course.courseName}${sport}${labels[course.status] ? ` [${labels[course.status]}]` : ''}`;
+    },
   };
 
   // Keep original page handlers intact. Add one helper button per teaching-class card.
@@ -345,11 +370,20 @@
         const title = container.textContent || '';
         const text = card.textContent || '';
         const matches = [];
+        const escapeRe = s => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         for (const course of grablessonsVue.courseList || []) {
-          if (!title.includes(course.KCH)) continue;
+          const kch = String(course.KCH ?? '').trim();
+          if (!kch || !title.includes(kch)) continue;
           for (const teacher of course.tcList || [course]) {
-            const sequence = String(teacher.KXH || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            if (sequence && new RegExp(`\\[\\s*${sequence}\\s*\\]`).test(text)) matches.push(`${course.KCH}${teacher.KXH}`);
+            const kxh = String(teacher.KXH ?? '').trim();
+            const sequence = escapeRe(kxh);
+            const sport = escapeRe(String(teacher.sportName ?? '').trim());
+            if (!sequence) continue;
+            // PE cards render "[KXH -sportName ]teacher" inside brackets; support both PE and regular formats.
+            const pattern = sport
+              ? new RegExp(`\\[\\s*${sequence}\\s*(?:-\\s*${sport}\\s*)?\\]`)
+              : new RegExp(`\\[\\s*${sequence}\\s*\\]`);
+            if (pattern.test(text)) matches.push(`${kch}${kxh}`);
           }
         }
         if (matches.length !== 1) continue;
